@@ -14,10 +14,12 @@ import signal
 import threading
 from collections.abc import Sequence
 
-from generator.config import get_settings
+from generator.config import ClickHouseSettings, get_settings
 from generator.generation.anomalies import AnomalyPolicy
 from generator.generation.catalog import ProductCatalog, UserCatalog
 from generator.generation.orders import BatchGenerator
+from generator.repository.base import Repository
+from generator.repository.clickhouse import ClickHouseRepository
 from generator.repository.in_memory import InMemoryRepository
 from generator.service.generator import build_service
 
@@ -48,18 +50,31 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         prog="shop-generator",
         description="Генератор потока данных интернет-магазина",
     )
+
     parser.add_argument(
         "--repository",
-        choices=("in-memory",),
+        choices=("in-memory", "clickhouse"),
         default="in-memory",
-        help="Куда писать данные (по умолчанию in-memory — для запуска без БД)",
+        help="Куда писать данные (по умолчанию in-memory)",
     )
+
     parser.add_argument(
         "--once",
         action="store_true",
-        help="Записать один батч и выйти (для быстрой проверки)",
+        help="Записать один батч и выйти",
     )
+
     return parser.parse_args(argv)
+
+
+def _make_repository(
+    kind: str,
+    settings: ClickHouseSettings,
+) -> Repository:
+    if kind == "clickhouse":
+        return ClickHouseRepository(settings)
+
+    return InMemoryRepository()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -91,7 +106,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         anomaly_policy=anomaly_policy,
     )
 
-    repository = InMemoryRepository()
+    repository = _make_repository(args.repository, settings.clickhouse)
 
     stop_event = threading.Event()
     install_signal_handlers(stop_event)
@@ -103,10 +118,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         stop_event=stop_event,
     )
 
-    if args.once:
-        service.run_once()
-    else:
-        service.run()
+    try:
+        if args.once:
+            service.run_once()
+        else:
+            service.run()
+    finally:
+        close = getattr(repository, "close", None)
+
+        if close is not None:
+            close()
 
     return 0
 
