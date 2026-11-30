@@ -26,7 +26,6 @@ _CATEGORY_WEIGHTS = {
     "Автотовары": 4,
 }
 
-
 _PRODUCT_DEMAND = {
     # Товары регулярного потребления
     "Шампунь": 10,
@@ -41,7 +40,6 @@ _PRODUCT_DEMAND = {
     "Влажный корм для кошек": 10,
     "Влажный корм для собак": 10,
     "Наполнитель для лотка": 9,
-
     # Популярные повседневные товары
     "Футболка": 8,
     "Носки": 10,
@@ -59,7 +57,6 @@ _PRODUCT_DEMAND = {
     "Полотенце": 6,
     "Шариковая ручка": 7,
     "Бумага A4": 7,
-
     # Товары длительного использования
     "Ноутбук": 2,
     "Игровой ноутбук": 1,
@@ -99,7 +96,6 @@ def _build_product_weights(
         )
 
         variation = rng.uniform(0.85, 1.15)
-
         weight = demand * price_factor * variation
 
         weights.append(weight)
@@ -136,6 +132,7 @@ class OrderGenerator:
         self._anomaly_policy = anomaly_policy
         self._rng = rng
         self._quantity = QuantitySampler()
+
         self._product_weights = (
             product_weights
             if product_weights is not None
@@ -149,7 +146,7 @@ class OrderGenerator:
     def generate(self, at: datetime, order_id: int) -> Order:
         """Создать один заказ."""
 
-        anomaly = self._anomaly_policy.decide()
+        anomaly = self._anomaly_policy.decide(self._rng)
 
         product = self._choose_product(anomaly)
 
@@ -221,7 +218,6 @@ class OrderGenerator:
 
         if anomaly == AnomalyKind.BULK_ORDER:
             multiplier = self._rng.uniform(2.0, 4.0)
-
             return max(
                 10,
                 math.ceil(quantity * strength * multiplier),
@@ -238,10 +234,10 @@ class OrderGenerator:
 
 class BatchGenerator:
     """Производит пачку заказов покупателей за окно времени.
-
     Каждая запись последовательности получает свой момент времени.
     Шаг между заказами зависит от суточной и недельной активности покупателей.
     Заказы распределяются между пользователями с учётом их активности.
+    Случайные параметры заказа воспроизводимы по seed и order_id.
     """
 
     def __init__(
@@ -253,11 +249,11 @@ class BatchGenerator:
     ) -> None:
         if not users:
             raise ValueError("Список пользователей пуст")
-
         if not products:
             raise ValueError("Каталог товаров пуст")
 
         self._products = products
+        self._seed = seed
         self._rng = random.Random(seed)
         profile_rng = random.Random(seed + 1)
 
@@ -295,6 +291,7 @@ class BatchGenerator:
 
     def set_next_order_id(self, order_id: int) -> None:
         """Установить идентификатор следующего заказа."""
+
         if order_id < 1:
             raise ValueError("Идентификатор заказа должен быть положительным")
 
@@ -313,6 +310,9 @@ class BatchGenerator:
         orders: list[Order] = []
 
         for _ in range(size):
+            # Случайные параметры заказа не зависят от перезапусков генератора.
+            self._rng.seed(f"{self._seed}:{self._next_order_id}")
+
             generator = self._rng.choices(
                 self._per_user,
                 weights=self._user_weights,
@@ -336,6 +336,7 @@ class BatchGenerator:
         step_seconds: float,
     ) -> datetime:
         """Следующий момент генерации с учётом сезонности."""
+
         if step_seconds <= 0:
             raise ValueError("Шаг генерации должен быть положительным")
 
@@ -351,11 +352,11 @@ class BatchGenerator:
         end: datetime | None = None,
     ) -> list[Order]:
         """Прямая последовательность заказов, начиная с `start`.
-
         Используется бэкфиллом и realtime-фазой: каждая запись получает свой,
         возрастающий таймстемп с учётом сезонности.
         Если задан `end`, генерация не выходит за пределы этого времени.
         """
+
         if count < 0:
             raise ValueError("Количество заказов не может быть отрицательным")
 

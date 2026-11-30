@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import enum
@@ -30,10 +29,11 @@ class AnomalyPolicy:
         """Множитель силы аномалии."""
         return self._strength
 
-    def decide(self) -> AnomalyKind | None:
+    def decide(self, rng: random.Random | None = None) -> AnomalyKind | None:
         """Возвращает тип аномалии или None."""
+        rng = rng if rng is not None else self._rng
 
-        if self._rng.random() >= self._probability:
+        if rng.random() >= self._probability:
             return None
 
-        return self._rng.choice(list(AnomalyKind))
+        return rng.choice(list(AnomalyKind))
