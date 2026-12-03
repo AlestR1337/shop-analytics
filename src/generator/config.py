@@ -12,7 +12,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
-
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -27,7 +26,6 @@ class ClickHouseSettings(BaseSettings):
         extra="ignore",
         case_sensitive=False,
     )
-
     host: str = Field(default="localhost")
     port: int = Field(default=8123, ge=1, le=65535)
     database: str = Field(default="shop")
@@ -51,18 +49,18 @@ class GeneratorSettings(BaseSettings):
         default=1000, ge=1, description="Записей в одном батче вставки (бэкфилл)"
     )
     backfill_start: str = Field(
-        default="2025-01-01T00:00:00",
+        default="2023-01-01T00:00:00",
         description="Начало бэкфилла (ISO-строка, UTC)",
     )
     backfill_step_seconds: float = Field(
-        default=600.0, ge=0.1, description="Базовый шаг таймстемпа между заказами при бэкфилле"
+        default=120.0, ge=0.1, description="Базовый шаг таймстемпа между заказами при бэкфилле"
     )
     realtime_step_seconds: float = Field(
-        default=600.0, ge=0.1, description="Базовый шаг таймстемпа между заказами в realtime-фазе"
+        default=120.0, ge=0.1, description="Базовый шаг таймстемпа между заказами в realtime-фазе"
     )
     seed: int = Field(default=42, description="Seed для воспроизводимости генерации")
     anomaly_probability: float = Field(
-        default=0.02, ge=0.0, le=1.0, description="Вероятность аномалии на запись"
+        default=0.05, ge=0.0, le=1.0, description="Вероятность аномалии на запись"
     )
     anomaly_strength: float = Field(
         default=3.0, ge=0.0, description="Множитель силы аномалии"

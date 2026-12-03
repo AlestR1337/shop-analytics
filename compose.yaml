@@ -14,7 +14,7 @@ services:
       - "127.0.0.1:9000:9000"
 
     volumes:
-      - clickhouse_data:/var/lib/clickhouse
+      - clickhouse_data_v2:/var/lib/clickhouse
       - clickhouse_logs:/var/log/clickhouse-server
 
     ulimits:
@@ -51,5 +51,5 @@ services:
     stop_grace_period: 30s
 
 volumes:
-  clickhouse_data:
+  clickhouse_data_v2:
   clickhouse_logs:
