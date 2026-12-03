@@ -1,14 +1,14 @@
 """Сервис генерации: бэкфилл исторических данных + realtime-дополнение.
 
 Две фазы:
-- ``backfill`` — заполняет окно от ``backfill_start`` (по умолчанию 2025-01-01)
+- ``backfill`` — заполняет окно от ``backfill_start`` (по умолчанию 2023-01-01)
   до текущего момента с базовым шагом ``backfill_step_seconds``. Возобновляется с
   последнего таймстемпа в хранилище.
 - ``realtime`` — после достижения текущего времени продолжает генерацию заказов
-  с базовым шагом ``realtime_step_seconds``.
+  с базовым шагом ``realtime_step_seconds`` и записывает их батчами.
 
-Интенсивность генерации учитывает суточную и недельную активность покупателей.
-
+Интенсивность генерации учитывает сезонность, долгосрочный рост и рыночные
+колебания покупательского спроса.
 Сервис зависит только от абстракций (Repository, BatchGenerator, RetryPolicy),
 не зная деталей конкретной БД.
 """
@@ -19,14 +19,13 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from generator.config import Settings
 from generator.generation.orders import BatchGenerator
 from generator.models import Order
 from generator.repository.base import Repository
 from generator.retry import RetryError, RetryPolicy
-
 
 Clock = Callable[[], datetime]
 logger = logging.getLogger(__name__)
@@ -124,23 +123,68 @@ class GeneratorService:
         logger.info("Бэкфилл завершён: %d строк, следующий заказ в %s", produced, next_ts)
 
     def _run_realtime(self) -> None:
+        """Генерировать realtime-заказы и записывать их накопленными батчами."""
         g = self._settings.generator
         step = g.realtime_step_seconds
+        batch_size = g.realtime_batch_size
+        flush_seconds = g.realtime_flush_seconds
         next_ts = self._get_next_timestamp(step)
+
+        pending: list[Order] = []
+        flush_at: datetime | None = None
+
+        logger.info(
+            "Realtime: размер батча до %d заказов, время накопления до %.1f сек.",
+            batch_size,
+            flush_seconds,
+        )
 
         while not self._stop_event.is_set():
             now = self._clock()
 
-            if next_ts > now:
-                # Ждём, пока реальное время достигнет таймстемпа следующего заказа.
-                self._sleep(min(1.0, (next_ts - now).total_seconds()))
+            # Отправляем батч при заполнении буфера или истечении времени накопления.
+            if pending and (
+                len(pending) >= batch_size
+                or (flush_at is not None and now >= flush_at)
+            ):
+                self._store(pending)
+                logger.info("Realtime: записан батч из %d заказов.", len(pending))
+
+                pending = []
+                flush_at = None
                 continue
 
-            batch = self._batch_generator.generate_sequence(next_ts, 1, step)
-            self._store(batch)
+            if next_ts <= now:
+                # Генерируем только заказы, время которых уже наступило.
+                # Если генератор отстал, за один проход можно накопить несколько заказов.
+                batch = self._batch_generator.generate_sequence(
+                    next_ts,
+                    batch_size - len(pending),
+                    step,
+                    end=now,
+                )
 
-            next_ts = self._batch_generator.next_timestamp(
-                batch[-1].timestamp, step
+                if not pending:
+                    flush_at = now + timedelta(seconds=flush_seconds)
+
+                pending.extend(batch)
+
+                next_ts = self._batch_generator.next_timestamp(
+                    batch[-1].timestamp, step
+                )
+                continue
+
+            # Ждём либо следующего заказа, либо момента отправки накопленного батча.
+            wake_at = min(next_ts, flush_at) if flush_at is not None else next_ts
+
+            self._sleep(min(1.0, max(0.0, (wake_at - now).total_seconds())))
+
+        # Graceful shutdown: записываем оставшиеся заказы перед завершением.
+        if pending:
+            self._store(pending)
+            logger.info(
+                "Realtime: при остановке записан остаток из %d заказов.",
+                len(pending),
             )
 
     # --- Внутренние шаги ------------------------------------------------------
@@ -148,7 +192,6 @@ class GeneratorService:
     def _initialize(self) -> None:
         """Подготовить хранилище, справочники и нумерацию заказов."""
         start = self._settings.generator.backfill_start_dt
-
         if any(user.registered_at > start for user in self._batch_generator.users):
             raise ValueError("Дата регистрации пользователя позже начала бэкфилла")
 
@@ -159,7 +202,6 @@ class GeneratorService:
 
         last_id = self._retry.execute(self._repository.max_order_id)
         self._batch_generator.set_next_order_id((last_id or 0) + 1)
-
         logger.info("Пользователи записаны: %d.", len(self._batch_generator.users))
         logger.info("Товары записаны: %d.", len(self._batch_generator.products))
 

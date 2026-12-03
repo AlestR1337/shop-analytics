@@ -58,6 +58,12 @@ class GeneratorSettings(BaseSettings):
     realtime_step_seconds: float = Field(
         default=120.0, ge=0.1, description="Базовый шаг таймстемпа между заказами в realtime-фазе"
     )
+    realtime_batch_size: int = Field(
+        default=10, ge=1, description="Максимальное количество заказов в realtime-батче"
+    )
+    realtime_flush_seconds: float = Field(
+        default=90.0, ge=0.1, description="Максимальное время накопления realtime-батча"
+    )
     seed: int = Field(default=42, description="Seed для воспроизводимости генерации")
     annual_growth_rate: float = Field(
         default=0.12, ge=0.0, le=1.0, description="Годовой темп роста спроса"
