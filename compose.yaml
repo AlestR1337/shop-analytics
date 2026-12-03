@@ -14,7 +14,7 @@ services:
       - "127.0.0.1:9000:9000"
 
     volumes:
-      - clickhouse_data_v2:/var/lib/clickhouse
+      - clickhouse_data_v4:/var/lib/clickhouse
       - clickhouse_logs:/var/log/clickhouse-server
 
     ulimits:
@@ -50,6 +50,59 @@ services:
 
     stop_grace_period: 30s
 
+  analytics-init:
+    image: clickhouse/clickhouse-server:26.8.50.9
+    restart: "no"
+
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      generator:
+        condition: service_started
+
+    environment:
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env}
+
+    volumes:
+      - ./sql:/sql:ro
+
+    entrypoint: ["/bin/sh", "-ec"]
+
+    command:
+      - |
+        ch() {
+          clickhouse-client \
+            --host "$$CLICKHOUSE_HOST" \
+            --user "$$CLICKHOUSE_USER" \
+            --password "$$CLICKHOUSE_PASSWORD" \
+            "$$@"
+        }
+
+        echo "Ожидание исходных таблиц ClickHouse..."
+
+        attempts=0
+
+        until tables=$$(ch --query "SELECT count() FROM system.tables WHERE database = 'shop' AND name IN ('orders', 'users', 'products')") && [ "$$tables" = "3" ]; do
+          attempts=$$((attempts + 1))
+
+          if [ "$$attempts" -ge 60 ]; then
+            echo "Ошибка: исходные таблицы не созданы." >&2
+            exit 1
+          fi
+
+          sleep 2
+        done
+
+        echo "Создание материализованных представлений..."
+        ch --multiquery --queries-file /sql/materialized_views.sql
+
+        echo "Создание обычных представлений..."
+        ch --multiquery --queries-file /sql/views.sql
+
+        echo "Аналитический слой успешно инициализирован."
+
 volumes:
-  clickhouse_data_v2:
+  clickhouse_data_v4:
   clickhouse_logs:
