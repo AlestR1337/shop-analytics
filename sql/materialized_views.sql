@@ -1,6 +1,8 @@
 -- Материализованные представления аналитического слоя интернет-магазина.
 -- Обновляются каждую минуту на основе единого источника данных.
 -- FINAL учитывает дедупликацию записей ReplacingMergeTree.
+-- Зерно исходной таблицы: один заказ одного вида товара.
+-- Количество заказов рассчитывается по уникальному order_id.
 
 
 -- Продажи по часам.
@@ -13,7 +15,7 @@ ORDER BY hour
 AS
 SELECT
     toStartOfHour(timestamp) AS hour,
-    count() AS orders,
+    uniqExact(order_id) AS orders,
     sum(quantity) AS units_sold,
     sum(price * quantity) AS revenue
 FROM shop.orders FINAL
@@ -22,6 +24,7 @@ GROUP BY hour;
 
 -- Эффективность товаров за день.
 -- Анализ спроса, управление ассортиментом и планирование закупок.
+-- Отдельно учитывается влияние аномальных заказов на выручку.
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS shop.mv_product_performance_daily
 REFRESH EVERY 1 MINUTE
@@ -33,9 +36,11 @@ SELECT
     product_id,
     product,
     category,
-    count() AS orders,
+    uniqExact(order_id) AS orders,
     sum(quantity) AS units_sold,
-    sum(price * quantity) AS revenue
+    sum(price * quantity) AS revenue,
+    uniqExactIf(order_id, is_anomaly = 1) AS anomaly_orders,
+    sumIf(price * quantity, is_anomaly = 1) AS anomaly_revenue
 FROM shop.orders FINAL
 GROUP BY
     day,
@@ -55,7 +60,7 @@ AS
 SELECT
     toDate(timestamp) AS day,
     city,
-    count() AS orders,
+    uniqExact(order_id) AS orders,
     uniqExact(user_id) AS active_customers,
     sum(quantity) AS units_sold,
     sum(price * quantity) AS revenue
@@ -77,7 +82,7 @@ SELECT
     toDate(timestamp) AS day,
     user_id,
     city,
-    count() AS orders,
+    uniqExact(order_id) AS orders,
     sum(quantity) AS units_sold,
     sum(price * quantity) AS revenue,
     min(timestamp) AS first_purchase,
@@ -99,8 +104,8 @@ ORDER BY hour
 AS
 SELECT
     toStartOfHour(timestamp) AS hour,
-    count() AS orders,
-    countIf(is_anomaly = 1) AS anomaly_orders,
+    uniqExact(order_id) AS orders,
+    uniqExactIf(order_id, is_anomaly = 1) AS anomaly_orders,
     sum(price * quantity) AS revenue,
     sumIf(price * quantity, is_anomaly = 1) AS anomaly_revenue
 FROM shop.orders FINAL

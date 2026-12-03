@@ -1,5 +1,6 @@
 -- Бизнес-представления аналитического слоя интернет-магазина.
 -- Расчёт производных показателей на основе материализованных представлений.
+-- Денежные показатели рассчитываются с использованием Decimal.
 
 
 -- Продажи по дням.
@@ -11,7 +12,10 @@ SELECT
     sum(m.orders) AS orders,
     sum(m.units_sold) AS units_sold,
     sum(m.revenue) AS revenue,
-    round(toFloat64(sum(m.revenue)) / nullIf(sum(m.orders), 0), 2) AS average_order_value
+    toDecimal64(
+        round(divideDecimal(sum(m.revenue), nullIf(toDecimal128(sum(m.orders), 0), 0), 6), 2),
+        2
+    ) AS average_order_value
 FROM shop.mv_sales_hourly AS m
 GROUP BY day;
 
@@ -25,13 +29,17 @@ SELECT
     sum(m.orders) AS orders,
     sum(m.units_sold) AS units_sold,
     sum(m.revenue) AS revenue,
-    round(toFloat64(sum(m.revenue)) / nullIf(sum(m.orders), 0), 2) AS average_order_value
+    toDecimal64(
+        round(divideDecimal(sum(m.revenue), nullIf(toDecimal128(sum(m.orders), 0), 0), 6), 2),
+        2
+    ) AS average_order_value
 FROM shop.mv_sales_hourly AS m
 GROUP BY month;
 
 
 -- Эффективность товаров.
 -- Продажи, средний чек и доля товара в дневной выручке магазина.
+-- Выручка обычных заказов рассчитывается отдельно от аномальной.
 
 CREATE OR REPLACE VIEW shop.v_product_performance AS
 SELECT
@@ -42,7 +50,14 @@ SELECT
     orders,
     units_sold,
     revenue,
-    round(toFloat64(revenue) / nullIf(orders, 0), 2) AS average_order_value,
+    anomaly_orders,
+    anomaly_revenue,
+    orders - anomaly_orders AS regular_orders,
+    revenue - anomaly_revenue AS regular_revenue,
+    toDecimal64(
+        round(divideDecimal(revenue, nullIf(toDecimal128(orders, 0), 0), 6), 2),
+        2
+    ) AS average_order_value,
     round(
         100.0 * toFloat64(revenue)
         / nullIf(toFloat64(sum(revenue) OVER (PARTITION BY day)), 0),
@@ -62,8 +77,14 @@ SELECT
     active_customers,
     units_sold,
     revenue,
-    round(toFloat64(revenue) / nullIf(orders, 0), 2) AS average_order_value,
-    round(toFloat64(revenue) / nullIf(active_customers, 0), 2) AS revenue_per_customer
+    toDecimal64(
+        round(divideDecimal(revenue, nullIf(toDecimal128(orders, 0), 0), 6), 2),
+        2
+    ) AS average_order_value,
+    toDecimal64(
+        round(divideDecimal(revenue, nullIf(toDecimal128(active_customers, 0), 0), 6), 2),
+        2
+    ) AS revenue_per_customer
 FROM shop.mv_city_performance_daily;
 
 
@@ -128,6 +149,8 @@ SELECT
     anomaly_orders,
     revenue,
     anomaly_revenue,
+    orders - anomaly_orders AS regular_orders,
+    revenue - anomaly_revenue AS regular_revenue,
     round(100.0 * anomaly_orders / nullIf(orders, 0), 3) AS anomaly_percent,
     round(
         100.0 * toFloat64(anomaly_revenue)
