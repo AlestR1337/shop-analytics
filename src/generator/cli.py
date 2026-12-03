@@ -104,6 +104,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         products=products,
         seed=g.seed,
         anomaly_policy=anomaly_policy,
+        growth_start=g.backfill_start_dt,
+        annual_growth_rate=g.annual_growth_rate,
     )
 
     repository = _make_repository(args.repository, settings.clickhouse)

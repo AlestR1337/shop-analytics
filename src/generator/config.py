@@ -59,11 +59,14 @@ class GeneratorSettings(BaseSettings):
         default=120.0, ge=0.1, description="Базовый шаг таймстемпа между заказами в realtime-фазе"
     )
     seed: int = Field(default=42, description="Seed для воспроизводимости генерации")
+    annual_growth_rate: float = Field(
+        default=0.12, ge=0.0, le=1.0, description="Годовой темп роста спроса"
+    )
     anomaly_probability: float = Field(
-        default=0.05, ge=0.0, le=1.0, description="Вероятность аномалии на запись"
+        default=0.02, ge=0.0, le=1.0, description="Вероятность аномалии на запись"
     )
     anomaly_strength: float = Field(
-        default=3.0, ge=0.0, description="Множитель силы аномалии"
+        default=1.5, ge=0.0, description="Множитель силы аномалии"
     )
 
     # --- Справочники интернет-магазина ----------------------------------------

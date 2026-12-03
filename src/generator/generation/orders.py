@@ -8,7 +8,7 @@ from decimal import Decimal
 from generator.models import Order, Product, User
 from .anomalies import AnomalyKind, AnomalyPolicy
 from .metrics import OrderContext, QuantitySampler
-from .seasonality import demand_factor
+from .seasonality import demand_factor, growth_factor
 
 
 _CATEGORY_WEIGHTS = {
@@ -217,17 +217,15 @@ class OrderGenerator:
         strength = self._anomaly_policy.strength
 
         if anomaly == AnomalyKind.BULK_ORDER:
-            multiplier = self._rng.uniform(2.0, 4.0)
+            multiplier = self._rng.uniform(1.5, 3.0)
             return max(
-                10,
+                5,
                 math.ceil(quantity * strength * multiplier),
             )
 
         if anomaly == AnomalyKind.HIGH_VALUE_ORDER:
-            return max(
-                2,
-                math.ceil(quantity * strength),
-            )
+            # Дорогой товар сам по себе формирует высокий чек.
+            return 1
 
         return quantity
 
@@ -235,7 +233,7 @@ class OrderGenerator:
 class BatchGenerator:
     """Производит пачку заказов покупателей за окно времени.
     Каждая запись последовательности получает свой момент времени.
-    Шаг между заказами зависит от суточной и недельной активности покупателей.
+    Шаг между заказами зависит от сезонности и долгосрочного роста спроса.
     Заказы распределяются между пользователями с учётом их активности.
     Случайные параметры заказа воспроизводимы по seed и order_id.
     """
@@ -246,6 +244,8 @@ class BatchGenerator:
         products: list[Product],
         seed: int,
         anomaly_policy: AnomalyPolicy,
+        growth_start: datetime | None = None,
+        annual_growth_rate: float = 0.0,
     ) -> None:
         if not users:
             raise ValueError("Список пользователей пуст")
@@ -254,6 +254,12 @@ class BatchGenerator:
 
         self._products = products
         self._seed = seed
+        if not 0.0 <= annual_growth_rate <= 1.0:
+            raise ValueError("Некорректный годовой темп роста")
+        if annual_growth_rate > 0.0 and growth_start is None:
+            raise ValueError("Не задана начальная дата роста")
+        self._growth_start = growth_start
+        self._annual_growth_rate = annual_growth_rate
         self._rng = random.Random(seed)
         profile_rng = random.Random(seed + 1)
 
@@ -340,7 +346,12 @@ class BatchGenerator:
         if step_seconds <= 0:
             raise ValueError("Шаг генерации должен быть положительным")
 
-        step = max(0.1, step_seconds / demand_factor(at))
+        growth = (
+            growth_factor(at, self._growth_start, self._annual_growth_rate)
+            if self._growth_start is not None
+            else 1.0
+        )
+        step = max(0.1, step_seconds / (demand_factor(at) * growth))
 
         return at + timedelta(seconds=step)
 
