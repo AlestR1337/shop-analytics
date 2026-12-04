@@ -1,5 +1,31 @@
 name: shop-analytics
 
+# Общая конфигурация сервера Superset и сервиса инициализации.
+x-superset-common: &superset-common
+  image: shop-analytics-superset:6.0.0
+  build: ./superset
+
+  environment:
+    SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:?Set SUPERSET_SECRET_KEY in .env}
+    SUPERSET_LOAD_EXAMPLES: "no"
+    SUPERSET_PORT: "8088"
+
+    SUPERSET_ADMIN_USER: ${SUPERSET_ADMIN_USER:-admin}
+    SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:?Set SUPERSET_ADMIN_PASSWORD in .env}
+    SUPERSET_ADMIN_EMAIL: ${SUPERSET_ADMIN_EMAIL:-admin@example.com}
+
+    POSTGRES_DB: ${POSTGRES_DB:-superset}
+    POSTGRES_USER: ${POSTGRES_USER:-superset}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+
+    REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+
+    CLICKHOUSE_HOST: clickhouse
+    CLICKHOUSE_PORT: "8123"
+    CLICKHOUSE_DATABASE: shop
+    CLICKHOUSE_USER: default
+    CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env}
+
 services:
   clickhouse:
     image: clickhouse/clickhouse-server:26.8.50.9
@@ -83,7 +109,6 @@ services:
         echo "Ожидание исходных таблиц ClickHouse..."
 
         attempts=0
-
         until tables=$$(ch --query "SELECT count() FROM system.tables WHERE database = 'shop' AND name IN ('orders', 'users', 'products')") && [ "$$tables" = "3" ]; do
           attempts=$$((attempts + 1))
 
@@ -103,6 +128,94 @@ services:
 
         echo "Аналитический слой успешно инициализирован."
 
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-superset}
+      POSTGRES_USER: ${POSTGRES_USER:-superset}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+
+    command: ["redis-server", "--appendonly", "yes"]
+
+    volumes:
+      - redis_data:/data
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  superset-init:
+    <<: *superset-common
+    restart: "no"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      analytics-init:
+        condition: service_completed_successfully
+
+    healthcheck:
+      disable: true
+
+    command:
+      - /bin/bash
+      - -ec
+      - |
+        echo "[superset-init] Миграции PostgreSQL..."
+        superset db upgrade
+
+        echo "[superset-init] Инициализация ролей и разрешений..."
+        superset init
+
+        echo "[superset-init] Настройка администратора и подключения ClickHouse..."
+        python /app/ensure_db.py
+
+  superset:
+    <<: *superset-common
+    restart: unless-stopped
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      superset-init:
+        condition: service_completed_successfully
+
+    ports:
+      - "127.0.0.1:8088:8088"
+
+    command: ["/app/docker/entrypoints/run-server.sh"]
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8088/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
 volumes:
   clickhouse_data_v4:
   clickhouse_logs:
+  postgres_data:
+  redis_data:
