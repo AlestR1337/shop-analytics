@@ -8,7 +8,13 @@ class AnomalyKind(enum.StrEnum):
     """Типы аномалий интернет-магазина."""
 
     BULK_ORDER = "bulk_order"
-    HIGH_VALUE_ORDER = "high_value_order"
+    FREQUENT_ORDERS = "frequent_orders"
+
+
+# Доля заказов с аномальной частотой среди всех аномальных заказов.
+_FREQUENT_SHARE = 0.25
+FREQUENT_BLOCK_SIZE = 16
+FREQUENT_STEP_SECONDS = 30.0
 
 
 class AnomalyPolicy:
@@ -29,11 +35,24 @@ class AnomalyPolicy:
         """Множитель силы аномалии."""
         return self._strength
 
-    def decide(self, rng: random.Random | None = None) -> AnomalyKind | None:
-        """Возвращает тип аномалии или None."""
+    @property
+    def frequent_block_probability(self) -> float:
+        """Вероятность серии: половина записей блока принадлежит одному клиенту."""
+        return 2.0 * self._probability * _FREQUENT_SHARE
+
+    def decide(
+        self,
+        rng: random.Random | None = None,
+        *,
+        in_sequence: bool = False,
+    ) -> AnomalyKind | None:
+        """Выбирает объёмную аномалию; частотная определяется на уровне батча."""
         rng = rng if rng is not None else self._rng
+        probability = self._probability
+        if in_sequence:
+            # Учитываем записи, уже помеченные как частотные, чтобы суммарная
+            # ожидаемая доля аномалий по-прежнему равнялась probability.
+            frequent = probability * _FREQUENT_SHARE
+            probability = (probability - frequent) / (1.0 - frequent)
 
-        if rng.random() >= self._probability:
-            return None
-
-        return rng.choice(list(AnomalyKind))
+        return AnomalyKind.BULK_ORDER if rng.random() < probability else None

@@ -31,4 +31,5 @@ class Order:
     quantity: int
     city: str
     is_anomaly: bool = False
-  
+    anomaly_type: str = ""
+    anomaly_group_id: int = 0

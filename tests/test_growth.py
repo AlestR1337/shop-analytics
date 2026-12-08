@@ -8,7 +8,7 @@ import pytest
 
 from generator.generation.anomalies import AnomalyPolicy
 from generator.generation.orders import BatchGenerator
-from generator.generation.seasonality import demand_factor, growth_factor
+from generator.generation.seasonality import demand_factor, growth_factor, local_activity_factor
 from generator.models import Product, User
 
 
@@ -82,6 +82,6 @@ def test_growth_reduces_order_interval() -> None:
     next_at = generator.next_timestamp(at, 120.0)
     actual_step = (next_at - at).total_seconds()
 
-    expected_step = 120.0 / (demand_factor(at) * 1.12)
+    expected_step = 120.0 / (demand_factor(at, local_activity=local_activity_factor(at, 3)) * 1.12)
 
     assert actual_step == pytest.approx(expected_step, abs=0.000001)

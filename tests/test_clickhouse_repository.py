@@ -70,6 +70,8 @@ def test_ensure_schema_creates_database_and_tables(monkeypatch) -> None:
     assert "ReplacingMergeTree" in sql
     assert "DateTime64(6, 'UTC')" in sql
     assert "Decimal(12, 2)" in sql
+    assert "anomaly_type LowCardinality(String)" in sql
+    assert "anomaly_group_id UInt64" in sql
 
 
 def test_insert_catalogs_and_orders(monkeypatch) -> None:
@@ -96,9 +98,10 @@ def test_insert_catalogs_and_orders(monkeypatch) -> None:
         product="Шампунь",
         category="Красота и уход",
         price=Decimal("590.00"),
-        quantity=2,
+        quantity=15,
         city="Moscow",
         is_anomaly=True,
+        anomaly_type="bulk_order",
     )
 
     repo.upsert_users([user])
@@ -130,9 +133,11 @@ def test_insert_catalogs_and_orders(monkeypatch) -> None:
                 "Шампунь",
                 "Красота и уход",
                 Decimal("590.00"),
-                2,
+                15,
                 "Moscow",
                 1,
+                "bulk_order",
+                0,
             )
         ],
     )
@@ -148,6 +153,8 @@ def test_insert_catalogs_and_orders(monkeypatch) -> None:
         "quantity",
         "city",
         "is_anomaly",
+        "anomaly_type",
+        "anomaly_group_id",
     ]
 
 

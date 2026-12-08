@@ -27,6 +27,15 @@ class MetricSampler(ABC):
         ...
 
 
+def normal_quantity_limit(product: Product) -> int:
+    """Максимальное количество товара в обычном розничном заказе."""
+    if product.price < Decimal("5000"):
+        return 5
+    if product.price < Decimal("20000"):
+        return 4
+    return 3
+
+
 class QuantitySampler(MetricSampler):
     """Генерация количества товаров в заказе."""
 

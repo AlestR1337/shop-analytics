@@ -41,6 +41,8 @@ _ORDERS_COLUMNS = [
     "quantity",
     "city",
     "is_anomaly",
+    "anomaly_type",
+    "anomaly_group_id",
 ]
 
 
@@ -118,7 +120,9 @@ class ClickHouseRepository:
                 price Decimal(12, 2),
                 quantity UInt32,
                 city String,
-                is_anomaly UInt8
+                is_anomaly UInt8,
+                anomaly_type LowCardinality(String),
+                anomaly_group_id UInt64
             )
             ENGINE = ReplacingMergeTree
             PARTITION BY toYYYYMM(timestamp)
@@ -184,6 +188,8 @@ class ClickHouseRepository:
                 order.quantity,
                 order.city,
                 int(order.is_anomaly),
+                order.anomaly_type,
+                order.anomaly_group_id,
             )
             for order in orders
         ]
