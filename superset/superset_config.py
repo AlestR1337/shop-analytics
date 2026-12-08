@@ -76,4 +76,17 @@ FEATURE_FLAGS = {
     "ALERT_REPORTS": False,
     "GLOBAL_ASYNC_QUERIES": False,
     "THUMBNAILS": False,
+    "ENABLE_JAVASCRIPT_CONTROLS": True,
 }
+
+# --- Цветовые палитры -------------------------------------------------------
+
+EXTRA_CATEGORICAL_COLOR_SCHEMES = [
+    {
+        "id": "shopMapTeal",
+        "label": "Shop Analytics — Map",
+        "description": "Единый цвет для всех графиков",
+        "isDefault": False,
+        "colors": ["#007A87"] * 32,
+    },
+]
