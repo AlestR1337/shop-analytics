@@ -76,7 +76,10 @@ FEATURE_FLAGS = {
     "ALERT_REPORTS": False,
     "GLOBAL_ASYNC_QUERIES": False,
     "THUMBNAILS": False,
-    "ENABLE_JAVASCRIPT_CONTROLS": True,
+    "ENABLE_JAVASCRIPT_CONTROLS": False,
+    # Динамическая сегментация: фильтры применяются до агрегации.
+    # Только для доверенных редакторов локальной платформы.
+    "ENABLE_TEMPLATE_PROCESSING": True,
 }
 
 # --- Цветовые палитры -------------------------------------------------------
