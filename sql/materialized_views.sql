@@ -152,6 +152,35 @@ FROM shop.orders FINAL
 GROUP BY hour, category;
 
 
+-- Продажи по локальным часам, городам и категориям.
+-- local_hour — локальное календарное время, закодированное в UTC:
+-- это не фактический момент заказа. utc_hour сохраняет исходный час.
+-- Смещения совпадают с seasonality.py для моделируемого периода с 2023 года.
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS shop.mv_sales_local_category_hourly
+REFRESH EVERY 1 MINUTE
+ENGINE = MergeTree
+ORDER BY (local_hour, category, city)
+AS
+SELECT
+    toStartOfHour(timestamp) AS utc_hour,
+    addHours(utc_hour, multiIf(
+        city IN ('Moscow', 'Saint Petersburg', 'Kazan', 'Sochi', 'Nizhny Novgorod', 'Krasnodar', 'Rostov-on-Don', 'Voronezh'), 3,
+        city = 'Samara', 4,
+        city IN ('Yekaterinburg', 'Ufa', 'Perm', 'Chelyabinsk', 'Tyumen'), 5,
+        city = 'Omsk', 6,
+        city IN ('Novosibirsk', 'Krasnoyarsk'), 7,
+        city = 'Irkutsk', 8,
+        city IN ('Khabarovsk', 'Vladivostok'), 10,
+        0
+    )) AS local_hour,
+    city,
+    category,
+    uniqExact(order_id) AS orders
+FROM shop.orders FINAL
+GROUP BY utc_hour, local_hour, city, category;
+
+
 -- Ожидание первоначального заполнения представлений.
 
 SYSTEM WAIT VIEW shop.mv_sales_hourly;
@@ -161,3 +190,4 @@ SYSTEM WAIT VIEW shop.mv_customer_activity_daily;
 SYSTEM WAIT VIEW shop.mv_sales_anomalies_hourly;
 SYSTEM WAIT VIEW shop.mv_city_category_daily;
 SYSTEM WAIT VIEW shop.mv_sales_category_hourly;
+SYSTEM WAIT VIEW shop.mv_sales_local_category_hourly;
