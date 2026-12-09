@@ -157,9 +157,9 @@ class _ProductPools:
                 ]
                 self._pools[profile, category] = (category_products, list(accumulate(weights)))
 
-    def choose(self, profile: CustomerProfile, rng: random.Random, month: int) -> Product:
+    def choose(self, profile: CustomerProfile, rng: random.Random, month: int | None) -> Product:
         weights = [
-            weight * category_factor(category, month)
+            weight * (category_factor(category, month) if month is not None else 1.0)
             for category, weight in zip(self.categories, profile.category_weights)
         ]
         category = rng.choices(self.categories, weights=weights, k=1)[0]
@@ -209,6 +209,7 @@ class OrderGenerator:
         *,
         frequent_group_id: int = 0,
         in_sequence: bool = False,
+        frequent_seed: int = 0,
     ) -> Order:
         """Создать один заказ."""
 
@@ -218,15 +219,22 @@ class OrderGenerator:
             else self._anomaly_policy.decide(self._rng, in_sequence=in_sequence)
         )
 
-        product = self._choose_product(at)
-
-        ctx = OrderContext(product=product)
-
-        quantity = self._quantity.sample(ctx, self._rng)
-
-        quantity = self._apply_quantity_anomaly(
-            product, quantity, anomaly
-        )
+        if frequent_group_id:
+            # Повторные заказы одного товара. Отдельный RNG не зависит от
+            # момента заказа, границы месяца, номера записи и перезапуска.
+            group_rng = random.Random(f"{frequent_seed}:frequent-product:{frequent_group_id}")
+            if self._profile is not None and self._product_pools is not None:
+                product = self._product_pools.choose(self._profile, group_rng, None)
+            else:
+                product = group_rng.choices(self._products, weights=self._product_weights, k=1)[0]
+            quantity = 1
+        else:
+            product = self._choose_product(at)
+            ctx = OrderContext(product=product)
+            quantity = self._quantity.sample(ctx, self._rng)
+            quantity = self._apply_quantity_anomaly(
+                product, quantity, anomaly
+            )
 
         return Order(
             order_id=order_id,
@@ -442,6 +450,7 @@ class BatchGenerator:
                 self._next_order_id,
                 frequent_group_id=first_id if frequent else 0,
                 in_sequence=True,
+                frequent_seed=self._seed,
             )
 
             orders.append(order)

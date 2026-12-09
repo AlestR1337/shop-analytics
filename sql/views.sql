@@ -254,6 +254,47 @@ FROM grid AS g
 LEFT JOIN shop.mv_sales_category_hourly AS m ON g.hour = m.hour AND g.category = m.category;
 
 
+-- Полная сетка локальный час × категория для тепловой карты.
+-- Суммируем заказы городов в одинаковые местные календарные часы.
+-- Берём только общий интервал полных часов для всех часовых поясов.
+-- Первый и последний наблюдаемые UTC-часы считаем неполными.
+-- hour — условная метка местного времени, а не физический момент UTC.
+-- day используется для фильтра по локальной календарной дате.
+-- Метрика: toFloat64(SUM(orders)) / nullIf(uniqExact(hour), 0).
+
+CREATE OR REPLACE VIEW shop.v_local_hourly_category_activity AS
+WITH bounds AS (
+    SELECT
+        addHours(min(utc_hour), max(dateDiff('hour', utc_hour, local_hour)) + 1) AS first_hour,
+        addHours(least(max(utc_hour), toStartOfHour(now('UTC'))), min(dateDiff('hour', utc_hour, local_hour))) AS end_hour
+    FROM shop.mv_sales_local_category_hourly
+    HAVING count() > 0
+), hours AS (
+    SELECT addHours(first_hour, toInt64(arrayJoin(range(toUInt64(greatest(dateDiff('hour', first_hour, end_hour), 0)))))) AS hour
+    FROM bounds
+), categories AS (
+    SELECT DISTINCT category
+    FROM shop.products FINAL
+), grid AS (
+    SELECT h.hour AS hour, c.category AS category
+    FROM hours AS h
+    CROSS JOIN categories AS c
+), local_totals AS (
+    SELECT local_hour, category, sum(orders) AS total_orders
+    FROM shop.mv_sales_local_category_hourly
+    GROUP BY local_hour, category
+)
+SELECT
+    g.hour AS hour,
+    toDate(g.hour, 'UTC') AS day,
+    g.category AS category,
+    formatDateTime(g.hour, '%H:00', 'UTC') AS hour_of_day,
+    concat(toString(toDayOfWeek(g.hour, 0, 'UTC')), ' ', arrayElement(['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'], toDayOfWeek(g.hour, 0, 'UTC'))) AS day_of_week,
+    ifNull(m.total_orders, toUInt64(0)) AS orders
+FROM grid AS g
+LEFT JOIN local_totals AS m ON g.hour = m.local_hour AND g.category = m.category;
+
+
 -- Детализация аномалий до отдельных заказов.
 -- Идентификатор серии равен 0 для одиночных аномалий.
 
@@ -276,7 +317,7 @@ SELECT
     anomaly_group_id,
     multiIf(
         anomaly_type = 'bulk_order', 'Нетипично большое количество товара',
-        anomaly_type = 'frequent_orders', 'Серия частых заказов покупателя',
+        anomaly_type = 'frequent_orders', 'Повторные заказы одного товара',
         'Неизвестный тип аномалии'
     ) AS anomaly_reason
 FROM shop.orders FINAL

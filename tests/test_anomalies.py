@@ -69,6 +69,8 @@ def test_frequency_anomalies_are_real_series() -> None:
     for group_id, series in groups.items():
         assert len(series) == 8
         assert len({o.user_id for o in series}) == 1
+        assert len({o.product_id for o in series}) == 1
+        assert all(o.quantity == 1 for o in series)
         assert [o.order_id for o in series] == list(range(group_id, group_id + 16, 2))
         assert series[-1].timestamp - series[0].timestamp <= timedelta(minutes=7)
     assert all(a.timestamp < b.timestamp for a, b in zip(orders, orders[1:]))
@@ -93,3 +95,39 @@ def test_anomaly_probability_and_type_distribution() -> None:
     assert (counts["bulk_order"] + counts["frequent_orders"]) / len(orders) == pytest.approx(0.02, abs=0.005)
     assert counts["bulk_order"] / len(orders) == pytest.approx(0.015, abs=0.004)
     assert counts["frequent_orders"] / len(orders) == pytest.approx(0.005, abs=0.003)
+
+
+def test_repeat_product_across_month_boundary() -> None:
+    generator = _batch(0.5)
+    orders = generator.generate_batch(_AT, 1600)
+    group_id = next(o.anomaly_group_id for o in orders if o.anomaly_group_id)
+    before = _batch(0.5)
+    before.set_next_order_id(group_id)
+    first = before.generate_batch(datetime(2023, 1, 31, 20, 59, tzinfo=UTC), 1)[0]
+    after = _batch(0.5)
+    after.set_next_order_id(group_id + 14)
+    last = after.generate_batch(datetime(2023, 1, 31, 21, 6, tzinfo=UTC), 1)[0]
+    assert first.anomaly_group_id == last.anomaly_group_id == group_id
+    assert first.user_id == last.user_id
+    assert first.product_id == last.product_id
+    assert first.quantity == last.quantity == 1
+
+
+def test_migration_repeats_product_without_changing_order_identity() -> None:
+    from dataclasses import replace
+
+    from generator.migrate_frequent_orders import plan_updates
+
+    generator = _batch(0.5)
+    orders = generator.generate_sequence(_AT, 1600, 120.0)
+    repeated = [o for o in orders if o.anomaly_type == "frequent_orders"]
+    # Имитируем старые записи, где товар и количество менялись внутри серии.
+    old = []
+    for order in repeated:
+        product = _PRODUCTS[order.product_id % len(_PRODUCTS)]
+        old.append(replace(order, product_id=product.product_id, product=product.name,
+                           category=product.category, price=product.price, quantity=2))
+    assert plan_updates(_batch(0.5), old) == repeated
+    assert plan_updates(_batch(0.5), repeated) == []
+    with pytest.raises(ValueError):
+        plan_updates(_batch(0.5), [replace(old[0], user_id=999)])
