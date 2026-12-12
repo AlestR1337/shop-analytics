@@ -1,4 +1,4 @@
-"""Гарантирует наличие администратора и подключения к ClickHouse.
+"""Гарантирует наличие администратора, подключения ClickHouse и дашборда.
 
 Вызывается при инициализации Superset после миграций PostgreSQL.
 Идемпотентно: повторный запуск не создаёт дубликаты пользователей
@@ -15,6 +15,8 @@ from sqlalchemy.engine import URL
 from superset import db, security_manager
 from superset.app import create_app
 from superset.utils.database import get_or_create_db
+
+from import_dashboard import ensure_dashboard
 
 
 def ensure_admin() -> None:
@@ -96,12 +98,13 @@ def ensure_clickhouse() -> None:
 
 
 def main() -> None:
-    """Инициализация пользователя и аналитического подключения."""
+    """Инициализация пользователя, аналитического подключения и дашборда."""
     app = create_app()
 
     with app.app_context():
         ensure_admin()
         ensure_clickhouse()
+        ensure_dashboard()
 
     print("[superset-init] Инициализация успешно завершена.")
 

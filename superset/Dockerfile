@@ -20,6 +20,10 @@ COPY --chown=superset:superset ensure_db.py /app/ensure_db.py
 COPY patch_frontend.py /app/patch_frontend.py
 RUN /app/.venv/bin/python /app/patch_frontend.py
 
+# Готовый дашборд и его автоматический импорт при инициализации.
+COPY --chown=superset:superset import_dashboard.py /app/import_dashboard.py
+COPY --chown=superset:superset assets/shop_dashboard.zip /app/assets/shop_dashboard.zip
+
 ENV SUPERSET_CONFIG_PATH=/app/pythonpath/superset_config.py \
     SUPERSET_LOAD_EXAMPLES=no
 
