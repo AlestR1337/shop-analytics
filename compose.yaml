@@ -214,6 +214,37 @@ services:
       retries: 20
       start_period: 30s
 
+  jupyter:
+    build: ./jupyter
+    restart: unless-stopped
+
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      analytics-init:
+        condition: service_completed_successfully
+
+    environment:
+      JUPYTER_TOKEN: ${JUPYTER_TOKEN:?Set JUPYTER_TOKEN in .env}
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: "8123"
+      CLICKHOUSE_DATABASE: shop
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env}
+
+    ports:
+      - "127.0.0.1:8888:8888"
+
+    volumes:
+      - ./notebooks:/home/jupyter/notebooks
+
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, urllib.request; req = urllib.request.Request('http://127.0.0.1:8888/api/status', headers={'Authorization': 'token ' + os.environ['JUPYTER_TOKEN']}); urllib.request.urlopen(req, timeout=5).close()"]
+      interval: 10s
+      timeout: 8s
+      retries: 20
+      start_period: 30s
+
 volumes:
   clickhouse_data_v5:
   clickhouse_logs:
